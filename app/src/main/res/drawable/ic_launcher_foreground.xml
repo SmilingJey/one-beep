@@ -4,7 +4,53 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,42a12,12 0,1 0,0 24a12,12 0,1 0,0 -24" />
+    <!-- Scale the complete mark around its center to leave more space inside the launcher mask. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.8"
+        android:scaleY="0.8">
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="@color/ic_launcher_foreground"
+            android:strokeWidth="3.6"
+            android:pathData="M54,38.25 A15.75,15.75 0,1 1,54 69.75 A15.75,15.75 0,1 1,54 38.25" />
+        <!-- Hour hand: 10:10 (305 degrees); minute hand: 10 minutes (60 degrees). -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="@color/ic_launcher_foreground"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M48.360375,50.05125 L54,54 L61.13205,49.8825" />
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="@color/ic_launcher_foreground"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:pathData="M32.249,43.857 A24,24 0,0 0,32.249 64.143 M75.751,43.857 A24,24 0,0 1,75.751 64.143" />
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="@color/ic_launcher_foreground"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:pathData="M26.358,41.11 A30.5,30.5 0,0 0,26.358 66.89 M81.642,41.11 A30.5,30.5 0,0 1,81.642 66.89" />
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="90">
+            <path
+                android:fillColor="@android:color/transparent"
+                android:strokeColor="@color/ic_launcher_foreground"
+                android:strokeWidth="3.6"
+                android:strokeLineCap="round"
+                android:pathData="M32.249,43.857 A24,24 0,0 0,32.249 64.143 M75.751,43.857 A24,24 0,0 1,75.751 64.143" />
+            <path
+                android:fillColor="@android:color/transparent"
+                android:strokeColor="@color/ic_launcher_foreground"
+                android:strokeWidth="3.6"
+                android:strokeLineCap="round"
+                android:pathData="M26.358,41.11 A30.5,30.5 0,0 0,26.358 66.89 M81.642,41.11 A30.5,30.5 0,0 1,81.642 66.89" />
+        </group>
+    </group>
 </vector>
