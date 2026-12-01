@@ -33,3 +33,4 @@ flowchart TD
 | ADR | Решение | Статус |
 | --- | --- | --- |
 | [0001](0001-native-android.md) | Нативный Android-каркас на Kotlin и Compose, Android 8+ | Accepted |
+| [0002](0002-persistent-system-timers.md) | SQLite, точные системные alarms и короткий системный звук | Accepted |

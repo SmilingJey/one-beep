@@ -47,4 +47,4 @@ $env:Path = "$jdkBin;$platformTools;$remainingPath"
 
 Write-Host "JDK: $resolvedJdk"
 Write-Host "SDK: $resolvedSdk"
-Write-Host 'Current PowerShell environment and local.properties are ready. Run .\gradlew.bat :app:lintDebug :app:assembleDebug'
+Write-Host 'Current PowerShell environment and local.properties are ready. Run .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug'
