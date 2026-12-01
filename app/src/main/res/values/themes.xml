@@ -3,7 +3,7 @@
     <style name="Theme.OneBeep" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowBackground">#FFFBFE</item>
-        <item name="android:colorAccent">#6750A4</item>
+        <item name="android:windowBackground">@color/theme_background</item>
+        <item name="android:colorAccent">@color/theme_primary</item>
     </style>
 </resources>
