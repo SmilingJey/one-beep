@@ -8,6 +8,7 @@ import android.os.PowerManager
 import android.util.Log
 import io.github.smilingjey.onebeep.OneBeepApplication
 import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 
 class TimerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -17,7 +18,8 @@ class TimerAlarmReceiver : BroadcastReceiver() {
         runAsync(context) {
             val container = (context.applicationContext as OneBeepApplication).container
             val timer = container.coordinator.takeDue(id) ?: return@runAsync
-            container.soundPlayer.play(timer.soundUri)
+            runBlocking { container.soundPreview.stopAndAwait() }
+            container.soundPlayer.play(timer.soundUri, timer.volumePercent)
         }
     }
 }

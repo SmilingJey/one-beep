@@ -1,5 +1,7 @@
 package io.github.smilingjey.onebeep.timers
 
+import kotlin.math.pow
+
 enum class TimerStatus { PENDING, FIRED, MISSED }
 
 data class TimerEntry(
@@ -9,9 +11,28 @@ data class TimerEntry(
     val soundUri: String,
     val status: TimerStatus = TimerStatus.PENDING,
     val completedAt: Long? = null,
+    val volumePercent: Int = SignalVolume.DEFAULT_PERCENT,
 )
 
 data class SoundChoice(val uri: String, val title: String)
+
+object SignalVolume {
+    const val DEFAULT_PERCENT = 100
+
+    fun validate(percent: Int) {
+        require(percent in 0..100) { "Громкость должна быть от 0 до 100%" }
+    }
+
+    fun gain(percent: Int): Float {
+        validate(percent)
+        return if (percent == 0) 0f else 10.0.pow((percent - 100) / 50.0).toFloat()
+    }
+}
+
+interface SignalPlayer {
+    /** Returns false when all sound candidates failed; interruption must release playback. */
+    fun play(soundUri: String, volumePercent: Int): Boolean
+}
 
 object TimerDuration {
     const val MINIMUM_MILLIS = 5_000L
@@ -33,7 +54,9 @@ object TimerDuration {
 interface TimerStore {
     fun all(): List<TimerEntry>
     fun find(id: Long): TimerEntry?
-    fun insert(triggerAt: Long, comment: String, soundUri: String): TimerEntry
+    fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int): TimerEntry
+    fun lastVolumePercent(): Int
+    fun rememberVolumePercent(volumePercent: Int)
     fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean
     fun delete(id: Long)
 }

@@ -29,6 +29,11 @@ class MainActivity : ComponentActivity() {
         timers.resume()
     }
 
+    override fun onStop() {
+        timers.stopPreview()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

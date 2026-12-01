@@ -98,6 +98,49 @@ class TimerCoordinatorTest {
         assertEquals(TimerStatus.PENDING, store.find(future.id)?.status)
     }
 
+    @Test
+    fun `volume belongs to each timer and last successful value survives history deletion and restore`() {
+        assertEquals(100, timers.defaultVolumePercent())
+        val quiet = timers.add(10_000, "", "sound", 25)
+        val silent = timers.add(20_000, "", "sound", 0)
+        timers.restore(force = true)
+        assertEquals(25, scheduler.scheduled[quiet.id]?.volumePercent)
+        assertEquals(0, scheduler.scheduled[silent.id]?.volumePercent)
+        time += 10_000
+        assertEquals(25, timers.takeDue(quiet.id)?.volumePercent)
+        timers.delete(quiet.id)
+        timers.delete(silent.id)
+        assertEquals(0, TimerCoordinator(store, scheduler).defaultVolumePercent())
+    }
+
+    @Test
+    fun `failed addition does not change volume default and settings failure cancels alarm`() {
+        val existing = timers.add(10_000, "", "sound", 35)
+        scheduler.fail = true
+        assertThrows(IllegalStateException::class.java) { timers.add(5000, "", "sound", 75) }
+        scheduler.fail = false
+        store.failRemember = true
+        assertThrows(IllegalStateException::class.java) { timers.add(5000, "", "sound", 90) }
+        scheduler.allowed = false
+        assertThrows(ExactAlarmAccessRequired::class.java) { timers.add(5000, "", "sound", 0) }
+        assertEquals(35, timers.defaultVolumePercent())
+        assertEquals(listOf(existing), timers.list())
+        assertEquals(setOf(existing.id), scheduler.scheduled.keys)
+    }
+
+    @Test
+    fun `volume rejects invalid values and gives silent to full monotonically increasing gain`() {
+        for (invalid in listOf(-1, 101)) {
+            assertThrows(IllegalArgumentException::class.java) { timers.add(5000, "", "sound", invalid) }
+            assertThrows(IllegalArgumentException::class.java) { SignalVolume.gain(invalid) }
+        }
+        assertEquals(emptyList<TimerEntry>(), timers.list())
+        assertEquals(0f, SignalVolume.gain(0), 0f)
+        assertEquals(1f, SignalVolume.gain(100), 0f)
+        assertEquals(0.1f, SignalVolume.gain(50), 0.00001f)
+        assertFalse((0..100).map(SignalVolume::gain).zipWithNext().any { (a, b) -> a >= b })
+    }
+
     private class FakeScheduler : TimerScheduler {
         val scheduled = mutableMapOf<Long, TimerEntry>()
         var allowed = true
@@ -118,10 +161,17 @@ class TimerCoordinatorTest {
     private class MemoryStore : TimerStore {
         val rows = mutableMapOf<Long, TimerEntry>()
         var nextId = 0L
+        var volume = 100
+        var failRemember = false
+        override fun lastVolumePercent() = volume
+        override fun rememberVolumePercent(volumePercent: Int) {
+            check(!failRemember) { "Simulated settings failure" }
+            volume = volumePercent
+        }
         override fun all() = rows.values.toList()
         override fun find(id: Long) = rows[id]
-        override fun insert(triggerAt: Long, comment: String, soundUri: String): TimerEntry =
-            TimerEntry(++nextId, triggerAt, comment, soundUri).also { rows[it.id] = it }
+        override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int): TimerEntry =
+            TimerEntry(++nextId, triggerAt, comment, soundUri, volumePercent = volumePercent).also { rows[it.id] = it }
 
         override fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean {
             val timer = rows[id] ?: return false

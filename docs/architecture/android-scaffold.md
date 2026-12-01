@@ -15,6 +15,7 @@ flowchart LR
 | `app/src/main/AndroidManifest.xml` | Стартовая Activity, receivers таймеров и восстановления, разрешения и отключённое резервное копирование |
 | `app/src/main/java/io/github/smilingjey/onebeep/MainActivity.kt` | Вход Android и подключение Compose |
 | `app/src/main/java/io/github/smilingjey/onebeep/ui/TimerScreens.kt` | Корневой composable, форма и список |
+| `app/src/main/java/io/github/smilingjey/onebeep/ui/DurationWheel.kt` | Циклический барабан длительности с инерцией и фиксацией по центру |
 | `app/src/main/java/io/github/smilingjey/onebeep/ui/theme/Theme.kt` | Светлая и тёмная цветовые схемы |
 | `app/src/main/res/` | Имя приложения, платформенная тема и адаптивный значок |
 | `gradle/` | Каталог версий и Wrapper |

@@ -28,6 +28,7 @@ data class TimerUiState(
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION).toString(), "По умолчанию",
     ),
     val canSchedule: Boolean = true,
+    val volumePercent: Int? = null,
     val busy: Boolean = false,
     val error: String? = null,
 )
@@ -47,10 +48,13 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun showForm() {
-        mutableState.update { it.copy(showForm = true, formVersion = it.formVersion + 1, error = null) }
+        stopPreview()
+        mutableState.update { it.copy(showForm = true, formVersion = it.formVersion + 1, volumePercent = null, error = null) }
+        viewModelScope.launch { reload() }
     }
 
     fun showList() {
+        stopPreview()
         mutableState.update { it.copy(showForm = false, error = null) }
     }
 
@@ -62,10 +66,37 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
         mutableState.update { it.copy(error = message) }
     }
 
+    fun changeVolume(percent: Int) {
+        if (mutableState.value.busy || !mutableState.value.showForm || mutableState.value.volumePercent == percent) return
+        io.github.smilingjey.onebeep.timers.SignalVolume.validate(percent)
+        stopPreview()
+        mutableState.update { it.copy(volumePercent = percent, error = null) }
+    }
+
+    fun previewVolume() {
+        val snapshot = mutableState.value
+        if (snapshot.busy || !snapshot.showForm) return
+        val volume = snapshot.volumePercent ?: return
+        container.soundPreview.play(viewModelScope, snapshot.sound.uri, volume) {
+            reportError("Не удалось воспроизвести звук. Проверьте выбранный звук")
+        }
+    }
+
+    fun stopPreview() {
+        container.soundPreview.stop()
+    }
+
+    override fun onCleared() {
+        stopPreview()
+        super.onCleared()
+    }
+
     fun add(hours: String, minutes: String, seconds: String, comment: String) = perform {
+        stopPreview()
         val duration = TimerDuration.milliseconds(hours, minutes, seconds)
-        val soundUri = mutableState.value.sound.uri
-        withContext(Dispatchers.IO) { container.coordinator.add(duration, comment, soundUri) }
+        val snapshot = mutableState.value
+        val volume = checkNotNull(snapshot.volumePercent) { "Volume not loaded" }
+        withContext(Dispatchers.IO) { container.coordinator.add(duration, comment, snapshot.sound.uri, volume) }
         mutableState.update { it.copy(showForm = false) }
     }
 
@@ -99,15 +130,23 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun reload(restore: Boolean = false) {
         try {
+            val formVersion = mutableState.value.formVersion
             val snapshot = withContext(Dispatchers.IO) {
                 if (restore) container.coordinator.restore()
-                Triple(container.coordinator.list(), container.soundPreferences.get(), container.scheduler.canSchedule())
+                Snapshot(container.coordinator.list(), container.soundPreferences.get(), container.scheduler.canSchedule(), container.coordinator.defaultVolumePercent())
             }
-            mutableState.update { it.copy(timers = snapshot.first, sound = snapshot.second, canSchedule = snapshot.third) }
+            mutableState.update {
+                it.copy(
+                    timers = snapshot.timers, sound = snapshot.sound, canSchedule = snapshot.canSchedule,
+                    volumePercent = it.volumePercent ?: snapshot.volumePercent.takeIf { _ -> it.formVersion == formVersion },
+                )
+            }
         } catch (error: Exception) {
             handleError(error)
         }
     }
+
+    private data class Snapshot(val timers: List<TimerEntry>, val sound: SoundChoice, val canSchedule: Boolean, val volumePercent: Int)
 
     private fun handleError(error: Exception) {
         if (error is CancellationException) throw error

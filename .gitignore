@@ -27,7 +27,7 @@ key.properties
 
 # Local tools, QA artifacts, logs and temporary Backlog state
 node_modules/
-data/
+/data/
 *.log
 backlog/.locks/
 

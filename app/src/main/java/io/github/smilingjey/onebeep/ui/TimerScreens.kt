@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -41,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,27 +48,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +75,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +89,7 @@ fun OneBeepApp(model: TimerViewModel) {
         }
     }
     val chooseSound = {
+        model.stopPreview()
         try {
             picker.launch(
                 Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
@@ -181,6 +175,8 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
     var minutes by rememberSaveable { mutableStateOf("00") }
     var seconds by rememberSaveable { mutableStateOf("00") }
     var comment by rememberSaveable { mutableStateOf("") }
+    var volumeChanged by remember { mutableStateOf(false) }
+    var movingWheels by remember { mutableStateOf(emptySet<String>()) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     Column(
@@ -193,11 +189,20 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
                 modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp)).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DurationField(hours, 3, "Часы", Modifier.weight(1.4f)) { hours = it; model.clearError() }
+                DurationWheel(hours, 3, 999, "Часы", !state.busy, Modifier.weight(1.4f),
+                    onScrolling = { movingWheels = if (it) movingWheels + "hours" else movingWheels - "hours" },
+                    onChange = { if (hours != it) { hours = it; model.clearError() } },
+                )
                 TimeSeparator()
-                DurationField(minutes, 2, "Минуты", Modifier.weight(1f)) { minutes = it; model.clearError() }
+                DurationWheel(minutes, 2, 59, "Минуты", !state.busy, Modifier.weight(1f),
+                    onScrolling = { movingWheels = if (it) movingWheels + "minutes" else movingWheels - "minutes" },
+                    onChange = { if (minutes != it) { minutes = it; model.clearError() } },
+                )
                 TimeSeparator()
-                DurationField(seconds, 2, "Секунды", Modifier.weight(1f)) { seconds = it; model.clearError() }
+                DurationWheel(seconds, 2, 59, "Секунды", !state.busy, Modifier.weight(1f),
+                    onScrolling = { movingWheels = if (it) movingWheels + "seconds" else movingWheels - "seconds" },
+                    onChange = { if (seconds != it) { seconds = it; model.clearError() } },
+                )
             }
             Text("От 5 секунд", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -206,6 +211,32 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
             OutlinedButton(onClick = chooseSound, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
                 Text(state.sound.title, modifier = Modifier.padding(vertical = 8.dp), textAlign = TextAlign.Center)
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Громкость", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${state.volumePercent ?: 100}%", style = MaterialTheme.typography.labelLarge)
+            }
+            Slider(
+                value = (state.volumePercent ?: 100).toFloat(),
+                onValueChange = { value ->
+                    val percent = value.roundToInt()
+                    if (percent != state.volumePercent) {
+                        volumeChanged = true
+                        model.changeVolume(percent)
+                    }
+                },
+                onValueChangeFinished = {
+                    if (volumeChanged) {
+                        volumeChanged = false
+                        model.previewVolume()
+                    }
+                },
+                valueRange = 0f..100f,
+                enabled = !state.busy && state.volumePercent != null,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Громкость сигнала" },
+            )
+            Text("Относительно громкости будильников", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedTextField(
             value = comment,
@@ -218,53 +249,9 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
         )
         Button(
             onClick = { keyboard?.hide(); model.add(hours, minutes, seconds, comment) },
-            enabled = !state.busy,
+            enabled = !state.busy && state.volumePercent != null && movingWheels.isEmpty(),
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) { Text(if (state.busy) "Сохранение…" else "Добавить") }
-    }
-}
-
-@Composable
-private fun DurationField(text: String, digits: Int, label: String, modifier: Modifier, onChange: (String) -> Unit) {
-    var value by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(text)) }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicTextField(
-            value = value,
-            onValueChange = change@{ entered ->
-                val numbers = entered.text.filter { it in '0'..'9' }
-                if (numbers.length > digits && !value.text.all { it == '0' }) return@change
-                val filtered = if (numbers.length > digits && value.text.all { it == '0' }) {
-                    numbers.trimStart('0').ifEmpty { "0" }.take(digits)
-                } else {
-                    numbers.take(digits)
-                }
-                value = if (entered.text == filtered) entered else TextFieldValue(filtered, TextRange(filtered.length))
-                onChange(filtered.ifEmpty { "0" })
-            },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.onFocusChanged { focus ->
-                value = if (focus.isFocused) value.copy(selection = TextRange(0, value.text.length))
-                    else TextFieldValue(value.text.ifEmpty { "0" }.padStart(digits, '0'))
-            }.pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        if (event.changes.any { it.previousPressed && !it.pressed }) {
-                            value = value.copy(selection = TextRange(0, value.text.length))
-                        }
-                    }
-                }
-            },
-            textStyle = TextStyle(
-                fontFamily = FontFamily.Monospace, fontSize = 32.sp,
-                fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface,
-            ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-            singleLine = true,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
