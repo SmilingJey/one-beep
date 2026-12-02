@@ -15,9 +15,12 @@ class TimerAlarmReceiver : BroadcastReceiver() {
         if (intent.action != AndroidTimerScheduler.ACTION_FIRE) return
         val id = intent.getLongExtra(AndroidTimerScheduler.EXTRA_TIMER_ID, -1)
         if (id <= 0) return
+        val expectedTriggerAt = if (intent.hasExtra(AndroidTimerScheduler.EXTRA_TRIGGER_AT)) {
+            intent.getLongExtra(AndroidTimerScheduler.EXTRA_TRIGGER_AT, -1)
+        } else null
         runAsync(context) {
             val container = (context.applicationContext as OneBeepApplication).container
-            val timer = container.coordinator.takeDue(id) ?: return@runAsync
+            val timer = container.coordinator.takeDue(id, expectedTriggerAt) ?: return@runAsync
             runBlocking { container.soundPreview.stopAndAwait() }
             container.signal.deliver(timer)
         }

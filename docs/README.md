@@ -28,7 +28,7 @@
 
 - `requirements/`: [application.md](requirements/application.md) — продуктовые требования и открытые вопросы; [project-setup.md](requirements/project-setup.md) — границы первичной организационной обвязки; [android-scaffold.md](requirements/android-scaffold.md) — пустое приложение и сборочная основа.
 - `guides/`: [development.md](guides/development.md) — доступные инструменты, навигация, проверки и состояние Git.
-- `requirements/`: [timers.md](requirements/timers.md) — форма и барабаны длительности, звук, громкость и предпрослушивание, вибрация, список, удаление, фон и восстановление.
+- `requirements/`: [timers.md](requirements/timers.md) — форма и барабаны длительности, одноразовые и периодические сигналы, звук, громкость и предпрослушивание, вибрация, список, удаление, фон и восстановление.
 - `requirements/`: [appearance.md](requirements/appearance.md) — мягкая оранжевая палитра, значок часов с сигналом и визуальная проверка.
 - `database/`: [timers.md](database/timers.md) — схема SQLite, состояния и SharedPreferences.
 - `architecture/`: [timers.md](architecture/timers.md) — координатор, системные границы и поток изменений.

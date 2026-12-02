@@ -10,7 +10,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.smilingjey.onebeep.AppContainer
 import io.github.smilingjey.onebeep.timers.SoundChoice
 import io.github.smilingjey.onebeep.timers.TimerDuration
-import io.github.smilingjey.onebeep.timers.TimerEntry
+import io.github.smilingjey.onebeep.timers.TimerOccurrence
 import io.github.smilingjey.onebeep.timers.TimerDefaults
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 data class TimerUiState(
     val showForm: Boolean = true,
     val formVersion: Int = 0,
-    val timers: List<TimerEntry> = emptyList(),
+    val timers: List<TimerOccurrence> = emptyList(),
     val sound: SoundChoice = SoundChoice(
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION).toString(), "По умолчанию",
     ),
@@ -99,13 +99,13 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
         super.onCleared()
     }
 
-    fun add(hours: String, minutes: String, seconds: String, comment: String) = perform {
+    fun add(hours: String, minutes: String, seconds: String, comment: String, repeating: Boolean) = perform {
         stopPreview()
         val duration = TimerDuration.milliseconds(hours, minutes, seconds)
         val snapshot = mutableState.value
         val volume = checkNotNull(snapshot.volumePercent) { "Volume not loaded" }
         val vibration = checkNotNull(snapshot.vibrationEnabled) { "Vibration setting not loaded" }
-        withContext(Dispatchers.IO) { container.coordinator.add(duration, comment, snapshot.sound.uri, volume, vibration) }
+        withContext(Dispatchers.IO) { container.coordinator.add(duration, comment, snapshot.sound.uri, volume, vibration, repeating) }
         mutableState.update { it.copy(showForm = false) }
     }
 
@@ -157,7 +157,7 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private data class Snapshot(val timers: List<TimerEntry>, val sound: SoundChoice, val canSchedule: Boolean, val defaults: TimerDefaults, val canVibrate: Boolean)
+    private data class Snapshot(val timers: List<TimerOccurrence>, val sound: SoundChoice, val canSchedule: Boolean, val defaults: TimerDefaults, val canVibrate: Boolean)
 
     private fun handleError(error: Exception) {
         if (error is CancellationException) throw error

@@ -11,7 +11,7 @@ import io.github.smilingjey.onebeep.timers.TimerStore
 import io.github.smilingjey.onebeep.timers.SignalVolume
 import io.github.smilingjey.onebeep.timers.TimerDefaults
 
-class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.db", null, 3), TimerStore {
+class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.db", null, 4), TimerStore {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE timers (
@@ -27,15 +27,22 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         db.execSQL("CREATE INDEX timers_trigger ON timers(trigger_at DESC, id DESC)")
         createSettings(db)
         addVibrationColumns(db)
+        addPeriodColumns(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion in 1..2 && newVersion == 3) { "Unsupported database upgrade: $oldVersion to $newVersion" }
+        check(oldVersion in 1..3 && newVersion == 4) { "Unsupported database upgrade: $oldVersion to $newVersion" }
         if (oldVersion == 1) {
             db.execSQL("ALTER TABLE timers ADD COLUMN volume_percent INTEGER NOT NULL DEFAULT 100 CHECK(volume_percent BETWEEN 0 AND 100)")
             createSettings(db)
         }
-        addVibrationColumns(db)
+        if (oldVersion < 3) addVibrationColumns(db)
+        addPeriodColumns(db)
+    }
+
+    private fun addPeriodColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE timers ADD COLUMN period_ms INTEGER CHECK(period_ms BETWEEN 5000 AND 3599999000)")
+        db.execSQL("ALTER TABLE timers ADD COLUMN last_trigger_at INTEGER")
     }
 
     private fun createSettings(db: SQLiteDatabase) {
@@ -72,7 +79,7 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         "timers", null, "id = ?", arrayOf(id.toString()), null, null, null,
     ).use { cursor -> if (cursor.moveToFirst()) cursor.toTimer() else null }
 
-    override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean): TimerEntry {
+    override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean, periodMs: Long?): TimerEntry {
         SignalVolume.validate(volumePercent)
         val values = ContentValues().apply {
             put("trigger_at", triggerAt)
@@ -80,10 +87,11 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
             put("sound_uri", soundUri)
             put("volume_percent", volumePercent)
             put("vibration_enabled", vibrationEnabled)
+            put("period_ms", periodMs)
             put("status", TimerStatus.PENDING.name)
         }
         val id = writableDatabase.insertOrThrow("timers", null, values)
-        return TimerEntry(id, triggerAt, comment, soundUri, volumePercent = volumePercent, vibrationEnabled = vibrationEnabled)
+        return TimerEntry(id, triggerAt, comment, soundUri, volumePercent = volumePercent, vibrationEnabled = vibrationEnabled, periodMs = periodMs)
     }
 
     override fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean {
@@ -100,6 +108,20 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         writableDatabase.delete("timers", "id = ?", arrayOf(id.toString()))
     }
 
+    override fun advance(timer: TimerEntry, nextTriggerAt: Long, firedAt: Long?): Boolean {
+        val values = ContentValues().apply {
+            put("trigger_at", nextTriggerAt)
+            if (firedAt != null) {
+                put("last_trigger_at", timer.triggerAt)
+                put("completed_at", firedAt)
+            }
+        }
+        return writableDatabase.update(
+            "timers", values, "id = ? AND status = ? AND trigger_at = ? AND period_ms IS NOT NULL",
+            arrayOf(timer.id.toString(), TimerStatus.PENDING.name, timer.triggerAt.toString()),
+        ) == 1
+    }
+
     private fun Cursor.toTimer() = TimerEntry(
         id = getLong(getColumnIndexOrThrow("id")),
         triggerAt = getLong(getColumnIndexOrThrow("trigger_at")),
@@ -109,5 +131,7 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         vibrationEnabled = getInt(getColumnIndexOrThrow("vibration_enabled")) != 0,
         status = TimerStatus.valueOf(getString(getColumnIndexOrThrow("status"))),
         completedAt = getColumnIndexOrThrow("completed_at").let { if (isNull(it)) null else getLong(it) },
+        periodMs = getColumnIndexOrThrow("period_ms").let { if (isNull(it)) null else getLong(it) },
+        lastTriggerAt = getColumnIndexOrThrow("last_trigger_at").let { if (isNull(it)) null else getLong(it) },
     )
 }

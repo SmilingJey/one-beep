@@ -21,11 +21,19 @@ class AndroidTimerScheduler(private val context: Context) : TimerScheduler {
             Intent(context, MainActivity::class.java).putExtra(MainActivity.OPEN_LIST, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        alarms.setAlarmClock(AlarmManager.AlarmClockInfo(timer.triggerAt, show), operation(timer.id))
+        val operation = PendingIntent.getBroadcast(
+            context, 0, alarmIntent(timer.id).putExtra(EXTRA_TRIGGER_AT, timer.triggerAt),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarms.setAlarmClock(AlarmManager.AlarmClockInfo(timer.triggerAt, show), operation)
     }
 
     override fun cancel(id: Long) {
-        alarms.cancel(operation(id))
+        val pending = PendingIntent.getBroadcast(
+            context, 0, alarmIntent(id), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        alarms.cancel(pending)
+        pending.cancel()
     }
 
     override fun restore(timer: TimerEntry, force: Boolean) {
@@ -36,11 +44,6 @@ class AndroidTimerScheduler(private val context: Context) : TimerScheduler {
         if (force || existing == null) schedule(timer)
     }
 
-    private fun operation(id: Long): PendingIntent = PendingIntent.getBroadcast(
-        context, 0, alarmIntent(id),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
     private fun alarmIntent(id: Long): Intent = Intent(context, TimerAlarmReceiver::class.java)
             .setAction(ACTION_FIRE)
             .setData("onebeep://timer/$id".toUri())
@@ -49,5 +52,6 @@ class AndroidTimerScheduler(private val context: Context) : TimerScheduler {
     companion object {
         const val ACTION_FIRE = "io.github.smilingjey.onebeep.FIRE_TIMER"
         const val EXTRA_TIMER_ID = "timer_id"
+        const val EXTRA_TRIGGER_AT = "trigger_at"
     }
 }

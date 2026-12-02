@@ -26,7 +26,7 @@ class TimerCoordinatorTest {
         val first = timers.add(10_000, "Чай\nготов", "sound-a")
         val later = timers.add(20_000, "", "sound-b")
         val sameMoment = timers.add(20_000, "второй", "sound-c")
-        assertEquals(listOf(sameMoment.id, later.id, first.id), timers.list().map { it.id })
+        assertEquals(listOf(sameMoment.id, later.id, first.id), timers.list().map { it.timer.id })
         assertEquals("sound-a", store.find(first.id)?.soundUri)
         assertEquals("Чай готов", store.find(first.id)?.comment)
     }
@@ -124,7 +124,7 @@ class TimerCoordinatorTest {
         scheduler.allowed = false
         assertThrows(ExactAlarmAccessRequired::class.java) { timers.add(5000, "", "sound", 0) }
         assertEquals(35, timers.defaults().volumePercent)
-        assertEquals(listOf(existing), timers.list())
+        assertEquals(listOf(existing), timers.list().map { it.timer })
         assertEquals(setOf(existing.id), scheduler.scheduled.keys)
     }
 
@@ -167,8 +167,149 @@ class TimerCoordinatorTest {
         store.failRemember = true
         assertThrows(IllegalStateException::class.java) { timers.add(5000, "", "sound", 0, false) }
         assertEquals(TimerDefaults(25, true), timers.defaults())
-        assertEquals(listOf(existing), timers.list())
+        assertEquals(listOf(existing), timers.list().map { it.timer })
         assertEquals(setOf(existing.id), scheduler.scheduled.keys)
+    }
+
+    @Test
+    fun `periodic timer keeps cadence and replaces last delivery without growing history`() {
+        val timer = timers.add(10_000, "период", "sound", 25, true, repeating = true)
+        assertEquals(10_000L, timer.periodMs)
+        assertEquals(1, timers.list().size)
+        time = timer.triggerAt + 250
+        assertEquals(timer, timers.takeDue(timer.id, timer.triggerAt))
+        val next = store.find(timer.id)!!
+        assertEquals(timer.triggerAt + 10_000, next.triggerAt)
+        assertEquals(timer.triggerAt, next.lastTriggerAt)
+        assertEquals(time, next.completedAt)
+        assertEquals(TimerStatus.PENDING, next.status)
+        assertEquals(listOf(next.triggerAt, timer.triggerAt), timers.list().map { it.triggerAt })
+        assertEquals(listOf(TimerStatus.PENDING, TimerStatus.FIRED), timers.list().map { it.status })
+        assertEquals(25, scheduler.scheduled[timer.id]?.volumePercent)
+        assertEquals(true, scheduler.scheduled[timer.id]?.vibrationEnabled)
+        time = next.triggerAt
+        timers.takeDue(timer.id, next.triggerAt)
+        assertEquals(2, timers.list().size)
+        assertEquals(next.triggerAt, timers.list().last().triggerAt)
+        assertEquals(1, store.rows.size)
+        assertEquals(TimerDefaults(25, true), timers.defaults())
+    }
+
+    @Test
+    fun `late callback signals once skips elapsed periods and rejects stale callback even later`() {
+        val timer = timers.add(5000, "", "sound", repeating = true)
+        time = timer.triggerAt + 17_000
+        assertEquals(timer, timers.takeDue(timer.id, timer.triggerAt))
+        val next = store.find(timer.id)!!
+        assertEquals(timer.triggerAt + 20_000, next.triggerAt)
+        assertNull(timers.takeDue(timer.id, timer.triggerAt))
+        time = next.triggerAt + 5000
+        assertNull(timers.takeDue(timer.id, timer.triggerAt))
+        assertNull(timers.takeDue(timer.id))
+        assertEquals(next, store.find(timer.id))
+        assertEquals(next, timers.takeDue(timer.id, next.triggerAt))
+    }
+
+    @Test
+    fun `early periodic callback rearms same occurrence without adding history`() {
+        val timer = timers.add(5000, "", "sound", repeating = true)
+        assertNull(timers.takeDue(timer.id, timer.triggerAt))
+        assertEquals(timer, store.find(timer.id))
+        assertEquals(timer, scheduler.scheduled[timer.id])
+        assertEquals(1, timers.list().size)
+    }
+
+    @Test
+    fun `boot skips periodic gaps without fabricating a delivery and keeps prior history`() {
+        val timer = timers.add(10_000, "", "sound", repeating = true)
+        time = timer.triggerAt
+        timers.takeDue(timer.id, timer.triggerAt)
+        scheduler.scheduled.clear()
+        time = timer.triggerAt + 100_000
+        timers.restore(afterBoot = true)
+        val restored = store.find(timer.id)!!
+        assertEquals(time + 10_000, restored.triggerAt)
+        assertEquals(timer.triggerAt, restored.lastTriggerAt)
+        assertEquals(timer.triggerAt, restored.completedAt)
+        assertEquals(restored, scheduler.scheduled[timer.id])
+        assertNull(timers.takeDue(timer.id, timer.triggerAt + 10_000))
+        assertEquals(2, timers.list().size)
+    }
+
+    @Test
+    fun `explicit recovery before first signal skips a large gap without fake history`() {
+        val timer = timers.add(5000, "", "sound", repeating = true)
+        time += 10L * 365 * 24 * 60 * 60 * 1000
+        timers.restore(force = true)
+        val restored = store.find(timer.id)!!
+        assertEquals(0, (restored.triggerAt - timer.triggerAt) % 5000)
+        assertEquals(true, restored.triggerAt > time)
+        assertNull(restored.lastTriggerAt)
+        assertNull(restored.completedAt)
+        assertEquals(1, timers.list().size)
+    }
+
+    @Test
+    fun `future periodic restore and ordinary resume preserve armed occurrence`() {
+        val timer = timers.add(10_000, "", "sound", repeating = true)
+        val calls = scheduler.scheduleCalls
+        time += 1000
+        timers.restore()
+        assertEquals(calls, scheduler.scheduleCalls)
+        time = timer.triggerAt + 1
+        timers.restore()
+        assertEquals(timer, store.find(timer.id))
+        assertEquals(calls, scheduler.scheduleCalls)
+        time -= 5000
+        timers.restore(afterBoot = true)
+        assertEquals(timer, store.find(timer.id))
+        assertEquals(calls + 1, scheduler.scheduleCalls)
+    }
+
+    @Test
+    fun `failed next alarm or database update does not consume occurrence and can recover`() {
+        val timer = timers.add(5000, "", "sound", repeating = true)
+        time = timer.triggerAt
+        scheduler.fail = true
+        assertThrows(IllegalStateException::class.java) { timers.takeDue(timer.id, timer.triggerAt) }
+        assertEquals(timer, store.find(timer.id))
+        assertEquals(1, timers.list().size)
+        scheduler.fail = false
+        store.failAdvance = true
+        assertThrows(IllegalStateException::class.java) { timers.takeDue(timer.id, timer.triggerAt) }
+        assertFalse(scheduler.scheduled.containsKey(timer.id))
+        assertEquals(timer, store.find(timer.id))
+        store.failAdvance = false
+        timers.restore(force = true)
+        assertEquals(timer.triggerAt + 5000, scheduler.scheduled[timer.id]?.triggerAt)
+        assertNull(store.find(timer.id)?.lastTriggerAt)
+    }
+
+    @Test
+    fun `periodic deletion removes next occurrence and history and cancels future delivery`() {
+        val timer = timers.add(5000, "", "sound", repeating = true)
+        time = timer.triggerAt
+        timers.takeDue(timer.id, timer.triggerAt)
+        val next = store.find(timer.id)!!
+        val historyRow = timers.list().last()
+        timers.delete(historyRow.timer.id)
+        assertEquals(emptyList<TimerOccurrence>(), timers.list())
+        assertEquals(emptyMap<Long, TimerEntry>(), scheduler.scheduled)
+        time = next.triggerAt
+        assertNull(timers.takeDue(timer.id, next.triggerAt))
+    }
+
+    @Test
+    fun `mixed list sorts periodic history and future with one shot rows and formats full period`() {
+        val repeating = timers.add(10_000, "", "sound", repeating = true)
+        time = repeating.triggerAt
+        timers.takeDue(repeating.id, repeating.triggerAt)
+        val future = timers.add(20_000, "", "sound")
+        val tie = timers.add(10_000, "", "sound")
+        assertEquals(listOf(future.id, tie.id, repeating.id, repeating.id), timers.list().map { it.timer.id })
+        assertEquals(listOf(time + 20_000, time + 10_000, time + 10_000, time), timers.list().map { it.triggerAt })
+        assertEquals("000:00:05", TimerDuration.format(5000))
+        assertEquals("999:59:59", TimerDuration.format(TimerDuration.MAXIMUM_MILLIS))
     }
 
     private class FakeScheduler : TimerScheduler {
@@ -193,6 +334,7 @@ class TimerCoordinatorTest {
         var nextId = 0L
         var settings = TimerDefaults()
         var failRemember = false
+        var failAdvance = false
         override fun defaults() = settings
         override fun rememberDefaults(defaults: TimerDefaults) {
             check(!failRemember) { "Simulated settings failure" }
@@ -200,8 +342,20 @@ class TimerCoordinatorTest {
         }
         override fun all() = rows.values.toList()
         override fun find(id: Long) = rows[id]
-        override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean): TimerEntry =
-            TimerEntry(++nextId, triggerAt, comment, soundUri, volumePercent = volumePercent, vibrationEnabled = vibrationEnabled).also { rows[it.id] = it }
+        override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean, periodMs: Long?): TimerEntry =
+            TimerEntry(++nextId, triggerAt, comment, soundUri, volumePercent = volumePercent, vibrationEnabled = vibrationEnabled, periodMs = periodMs).also { rows[it.id] = it }
+
+        override fun advance(timer: TimerEntry, nextTriggerAt: Long, firedAt: Long?): Boolean {
+            check(!failAdvance) { "Simulated database failure" }
+            val current = rows[timer.id] ?: return false
+            if (current.status != TimerStatus.PENDING || current.triggerAt != timer.triggerAt || current.periodMs == null) return false
+            rows[timer.id] = current.copy(
+                triggerAt = nextTriggerAt,
+                lastTriggerAt = if (firedAt != null) timer.triggerAt else current.lastTriggerAt,
+                completedAt = firedAt ?: current.completedAt,
+            )
+            return true
+        }
 
         override fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean {
             val timer = rows[id] ?: return false

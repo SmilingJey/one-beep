@@ -13,7 +13,11 @@ data class TimerEntry(
     val completedAt: Long? = null,
     val volumePercent: Int = SignalVolume.DEFAULT_PERCENT,
     val vibrationEnabled: Boolean = false,
+    val periodMs: Long? = null,
+    val lastTriggerAt: Long? = null,
 )
+
+data class TimerOccurrence(val timer: TimerEntry, val triggerAt: Long = timer.triggerAt, val status: TimerStatus = timer.status)
 
 data class TimerDefaults(val volumePercent: Int = SignalVolume.DEFAULT_PERCENT, val vibrationEnabled: Boolean = false)
 
@@ -41,6 +45,11 @@ object TimerDuration {
     const val MINIMUM_MILLIS = 5_000L
     const val MAXIMUM_MILLIS = 3_599_999_000L
 
+    fun format(milliseconds: Long): String {
+        val seconds = milliseconds / 1000
+        return "%03d:%02d:%02d".format(java.util.Locale.ROOT, seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
+
     fun milliseconds(hours: String, minutes: String, seconds: String): Long {
         val h = hours.toIntOrNull()
         val m = minutes.toIntOrNull()
@@ -57,10 +66,12 @@ object TimerDuration {
 interface TimerStore {
     fun all(): List<TimerEntry>
     fun find(id: Long): TimerEntry?
-    fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean): TimerEntry
+    fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean, periodMs: Long?): TimerEntry
     fun defaults(): TimerDefaults
     fun rememberDefaults(defaults: TimerDefaults)
     fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean
+    /** Moves one periodic occurrence; a null firedAt skips without replacing the last delivery. */
+    fun advance(timer: TimerEntry, nextTriggerAt: Long, firedAt: Long?): Boolean
     fun delete(id: Long)
 }
 

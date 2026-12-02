@@ -43,6 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,7 +75,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.net.toUri
 import io.github.smilingjey.onebeep.R
-import io.github.smilingjey.onebeep.timers.TimerEntry
+import io.github.smilingjey.onebeep.timers.TimerDuration
+import io.github.smilingjey.onebeep.timers.TimerOccurrence
 import io.github.smilingjey.onebeep.timers.TimerStatus
 import io.github.smilingjey.onebeep.ui.theme.OneBeepTheme
 import java.time.Instant
@@ -179,6 +183,7 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
     var minutes by rememberSaveable { mutableStateOf("00") }
     var seconds by rememberSaveable { mutableStateOf("00") }
     var comment by rememberSaveable { mutableStateOf("") }
+    var repeating by rememberSaveable { mutableStateOf(false) }
     var volumeChanged by remember { mutableStateOf(false) }
     var movingWheels by remember { mutableStateOf(emptySet<String>()) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -187,28 +192,34 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Через", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp)).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DurationWheel(hours, 3, 999, "Часы", !state.busy, Modifier.weight(1.4f),
-                    onScrolling = { movingWheels = if (it) movingWheels + "hours" else movingWheels - "hours" },
-                    onChange = { if (hours != it) { hours = it; model.clearError() } },
-                )
-                TimeSeparator()
-                DurationWheel(minutes, 2, 59, "Минуты", !state.busy, Modifier.weight(1f),
-                    onScrolling = { movingWheels = if (it) movingWheels + "minutes" else movingWheels - "minutes" },
-                    onChange = { if (minutes != it) { minutes = it; model.clearError() } },
-                )
-                TimeSeparator()
-                DurationWheel(seconds, 2, 59, "Секунды", !state.busy, Modifier.weight(1f),
-                    onScrolling = { movingWheels = if (it) movingWheels + "seconds" else movingWheels - "seconds" },
-                    onChange = { if (seconds != it) { seconds = it; model.clearError() } },
-                )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Один раз", "Повторять").forEachIndexed { index, label ->
+                SegmentedButton(
+                    selected = repeating == (index == 1),
+                    onClick = { repeating = index == 1; model.clearError() },
+                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    enabled = !state.busy,
+                ) { Text(label) }
             }
-            Text("От 5 секунд", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp)).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DurationWheel(hours, 3, 999, "Часы", !state.busy, Modifier.weight(1.4f),
+                onScrolling = { movingWheels = if (it) movingWheels + "hours" else movingWheels - "hours" },
+                onChange = { if (hours != it) { hours = it; model.clearError() } },
+            )
+            TimeSeparator()
+            DurationWheel(minutes, 2, 59, "Минуты", !state.busy, Modifier.weight(1f),
+                onScrolling = { movingWheels = if (it) movingWheels + "minutes" else movingWheels - "minutes" },
+                onChange = { if (minutes != it) { minutes = it; model.clearError() } },
+            )
+            TimeSeparator()
+            DurationWheel(seconds, 2, 59, "Секунды", !state.busy, Modifier.weight(1f),
+                onScrolling = { movingWheels = if (it) movingWheels + "seconds" else movingWheels - "seconds" },
+                onChange = { if (seconds != it) { seconds = it; model.clearError() } },
+            )
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Звук", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -216,59 +227,65 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
                 Text(state.sound.title, modifier = Modifier.padding(vertical = 8.dp), textAlign = TextAlign.Center)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Громкость", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${state.volumePercent ?: 100}%", style = MaterialTheme.typography.labelLarge)
+        Column {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Громкость", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${state.volumePercent ?: 100}%", style = MaterialTheme.typography.labelLarge)
+                }
+                Slider(
+                    value = (state.volumePercent ?: 100).toFloat(),
+                    onValueChange = { value ->
+                        val percent = value.roundToInt()
+                        if (percent != state.volumePercent) {
+                            volumeChanged = true
+                            model.changeVolume(percent)
+                        }
+                    },
+                    onValueChangeFinished = {
+                        if (volumeChanged) {
+                            volumeChanged = false
+                            model.previewVolume()
+                        }
+                    },
+                    valueRange = 0f..100f,
+                    enabled = !state.busy && state.volumePercent != null,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Громкость сигнала" },
+                )
             }
-            Slider(
-                value = (state.volumePercent ?: 100).toFloat(),
-                onValueChange = { value ->
-                    val percent = value.roundToInt()
-                    if (percent != state.volumePercent) {
-                        volumeChanged = true
-                        model.changeVolume(percent)
-                    }
-                },
-                onValueChangeFinished = {
-                    if (volumeChanged) {
-                        volumeChanged = false
-                        model.previewVolume()
-                    }
-                },
-                valueRange = 0f..100f,
-                enabled = !state.busy && state.volumePercent != null,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Громкость сигнала" },
+            // Compensate for built-in control padding while keeping the full touch target.
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                        value = state.vibrationEnabled ?: false,
+                        enabled = !state.busy && state.vibrationEnabled != null && state.canVibrate,
+                        role = Role.Checkbox,
+                        onValueChange = model::changeVibration,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(checked = state.vibrationEnabled ?: false, onCheckedChange = null, enabled = !state.busy && state.vibrationEnabled != null && state.canVibrate)
+                    Text("Вибрация", style = MaterialTheme.typography.bodyLarge)
+                }
+                if (!state.canVibrate) {
+                    Text("Вибрация недоступна на этом устройстве", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = comment,
+                onValueChange = { comment = it.replace('\n', ' ').replace('\r', ' '); model.clearError() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Комментарий (необязательно)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                enabled = !state.busy,
             )
-            Text("Относительно громкости будильников", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                value = state.vibrationEnabled ?: false,
-                enabled = !state.busy && state.vibrationEnabled != null && state.canVibrate,
-                role = Role.Checkbox,
-                onValueChange = model::changeVibration,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Checkbox(checked = state.vibrationEnabled ?: false, onCheckedChange = null, enabled = !state.busy && state.vibrationEnabled != null && state.canVibrate)
-            Text("Вибрация", style = MaterialTheme.typography.bodyLarge)
-        }
-        if (!state.canVibrate) {
-            Text("Вибрация недоступна на этом устройстве", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        OutlinedTextField(
-            value = comment,
-            onValueChange = { comment = it.replace('\n', ' ').replace('\r', ' '); model.clearError() },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Комментарий (необязательно)") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            enabled = !state.busy,
-        )
         Button(
-            onClick = { keyboard?.hide(); model.add(hours, minutes, seconds, comment) },
+            onClick = { keyboard?.hide(); model.add(hours, minutes, seconds, comment, repeating) },
             enabled = !state.busy && state.volumePercent != null && state.vibrationEnabled != null && movingWheels.isEmpty(),
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) { Text(if (state.busy) "Сохранение…" else "Добавить") }
@@ -281,7 +298,7 @@ private fun TimeSeparator() {
 }
 
 @Composable
-private fun TimerList(timers: List<TimerEntry>, busy: Boolean, delete: (Long) -> Unit) {
+private fun TimerList(timers: List<TimerOccurrence>, busy: Boolean, delete: (Long) -> Unit) {
     if (timers.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Пока нет таймеров", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -289,23 +306,27 @@ private fun TimerList(timers: List<TimerEntry>, busy: Boolean, delete: (Long) ->
         return
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
-        items(timers, key = { it.id }) { timer ->
+        items(timers, key = { "${it.timer.id}/${it.status}" }) { occurrence ->
+            val timer = occurrence.timer
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
-                    modifier = Modifier.weight(1f).alpha(if (timer.status == TimerStatus.PENDING) 1f else 0.4f),
+                    modifier = Modifier.weight(1f).alpha(if (occurrence.status == TimerStatus.PENDING) 1f else 0.4f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(formatMoment(timer.triggerAt), style = MaterialTheme.typography.titleMedium)
+                    Text(formatMoment(occurrence.triggerAt), style = MaterialTheme.typography.titleMedium)
                     if (timer.comment.isNotEmpty()) Text(timer.comment, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (timer.status != TimerStatus.PENDING) {
-                        Text(if (timer.status == TimerStatus.FIRED) "Сработал" else "Пропущен", style = MaterialTheme.typography.labelSmall)
+                    timer.periodMs?.let { Text("Период ${TimerDuration.format(it)}", style = MaterialTheme.typography.bodySmall) }
+                    if (occurrence.status != TimerStatus.PENDING) {
+                        Text(if (occurrence.status == TimerStatus.FIRED) "Сработал" else "Пропущен", style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 IconButton(onClick = { delete(timer.id) }, enabled = !busy) {
-                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Удалить таймер ${formatMoment(timer.triggerAt)}")
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = if (timer.periodMs != null) {
+                        "Удалить повторяющийся таймер ${formatMoment(occurrence.triggerAt)}"
+                    } else "Удалить таймер ${formatMoment(occurrence.triggerAt)}")
                 }
             }
             HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
