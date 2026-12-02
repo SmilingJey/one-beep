@@ -19,7 +19,7 @@ class TimerAlarmReceiver : BroadcastReceiver() {
             val container = (context.applicationContext as OneBeepApplication).container
             val timer = container.coordinator.takeDue(id) ?: return@runAsync
             runBlocking { container.soundPreview.stopAndAwait() }
-            container.soundPlayer.play(timer.soundUri, timer.volumePercent)
+            container.signal.deliver(timer)
         }
     }
 }

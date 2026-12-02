@@ -11,7 +11,9 @@ flowchart TD
     scheduler --> android[AlarmManager]
     android --> receiver[TimerAlarmReceiver]
     receiver --> coordinator
-    receiver --> player[TimerSoundPlayer]
+    receiver --> signal[TimerSignal]
+    signal --> player[TimerSoundPlayer]
+    signal --> vibrator[AndroidTimerVibrator]
     coordinator --> flow[Сигнал изменения StateFlow]
     flow --> vm
     boot[Перезагрузка или выдача доступа] --> restore[TimerRestoreReceiver]
@@ -39,5 +41,9 @@ Receiver удерживает pending result и ограниченный wake lo
 Предпрослушивание запускается после отпускания ползунка в отменяемой корутине на IO-потоке. Прерывание ожидания освобождает плеер; следующий preview ждёт освобождения предыдущего. Начало нового изменения, уход с формы, выбор звука, добавление и `Activity.onStop` отменяют preview. Реальная доставка alarm отменяет preview перед сигналом; предпрослушивание не подменяет и не отменяет доставку таймера. Ошибка preview возвращается в форму.
 
 После перезагрузки будущие записи ставятся заново, прошедшие помечаются `MISSED` без звука. Обычное открытие восстанавливает ожидающие alarms, включая отменённые системой после отзыва доступа. Политика пользователя по громкости будильников и DND сохраняется.
+
+`TimerSignal` координирует звук и независимую вибрацию записи после однократного `takeDue`. Граница `SignalVibrator` подменяется в JVM-тестах; `AndroidTimerVibrator` использует `VibrationEffect.createOneShot`, системную амплитуду и назначение ALARM. На API31+ вибратор получается через VibratorManager, на API26–30 — через Vibrator. API33+ получает VibrationAttributes, более старые версии — AudioAttributes. Достаточно normal-разрешения VIBRATE в манифесте, диалога доступа нет. Основание: [Vibrator](https://developer.android.com/reference/android/os/Vibrator).
+
+Короткий импульс запускается до звука и не зависит от его громкости/ошибки. Если звук закончился раньше импульса, `TimerSignal` ждёт оставшееся время по монотонным часам; receiver сохраняет pending result и wake lock до этого момента. Часы и ожидание подменяются в тестах без реальных задержек. Ошибка платформенного запроса вибрации логируется и не блокирует звук; отсутствие мотора явно отображается в форме. Preview громкости использует только аудиоплеер.
 
 Схема хранения — в [описании данных](../database/timers.md), команды и сценарии — в [руководстве](../guides/development.md).

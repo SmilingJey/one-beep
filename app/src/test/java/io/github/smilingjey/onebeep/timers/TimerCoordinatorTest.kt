@@ -100,7 +100,7 @@ class TimerCoordinatorTest {
 
     @Test
     fun `volume belongs to each timer and last successful value survives history deletion and restore`() {
-        assertEquals(100, timers.defaultVolumePercent())
+        assertEquals(100, timers.defaults().volumePercent)
         val quiet = timers.add(10_000, "", "sound", 25)
         val silent = timers.add(20_000, "", "sound", 0)
         timers.restore(force = true)
@@ -110,7 +110,7 @@ class TimerCoordinatorTest {
         assertEquals(25, timers.takeDue(quiet.id)?.volumePercent)
         timers.delete(quiet.id)
         timers.delete(silent.id)
-        assertEquals(0, TimerCoordinator(store, scheduler).defaultVolumePercent())
+        assertEquals(0, TimerCoordinator(store, scheduler).defaults().volumePercent)
     }
 
     @Test
@@ -123,7 +123,7 @@ class TimerCoordinatorTest {
         assertThrows(IllegalStateException::class.java) { timers.add(5000, "", "sound", 90) }
         scheduler.allowed = false
         assertThrows(ExactAlarmAccessRequired::class.java) { timers.add(5000, "", "sound", 0) }
-        assertEquals(35, timers.defaultVolumePercent())
+        assertEquals(35, timers.defaults().volumePercent)
         assertEquals(listOf(existing), timers.list())
         assertEquals(setOf(existing.id), scheduler.scheduled.keys)
     }
@@ -139,6 +139,36 @@ class TimerCoordinatorTest {
         assertEquals(1f, SignalVolume.gain(100), 0f)
         assertEquals(0.1f, SignalVolume.gain(50), 0.00001f)
         assertFalse((0..100).map(SignalVolume::gain).zipWithNext().any { (a, b) -> a >= b })
+    }
+
+    @Test
+    fun `vibration is independent per timer and defaults survive deletion and reopening`() {
+        assertEquals(TimerDefaults(100, false), timers.defaults())
+        val on = timers.add(10_000, "", "sound", 0, true)
+        assertEquals(TimerDefaults(0, true), timers.defaults())
+        val off = timers.add(20_000, "", "sound", 50, false)
+        timers.restore(force = true)
+        assertEquals(true, scheduler.scheduled[on.id]?.vibrationEnabled)
+        assertEquals(false, scheduler.scheduled[off.id]?.vibrationEnabled)
+        time += 10_000
+        assertEquals(true, timers.takeDue(on.id)?.vibrationEnabled)
+        assertNull(timers.takeDue(on.id))
+        timers.delete(on.id)
+        timers.delete(off.id)
+        assertEquals(TimerDefaults(50, false), TimerCoordinator(store, scheduler).defaults())
+    }
+
+    @Test
+    fun `failed add preserves both default settings and rolls back scheduled vibration timer`() {
+        val existing = timers.add(10_000, "", "sound", 25, true)
+        scheduler.fail = true
+        assertThrows(IllegalStateException::class.java) { timers.add(5000, "", "sound", 75, false) }
+        scheduler.fail = false
+        store.failRemember = true
+        assertThrows(IllegalStateException::class.java) { timers.add(5000, "", "sound", 0, false) }
+        assertEquals(TimerDefaults(25, true), timers.defaults())
+        assertEquals(listOf(existing), timers.list())
+        assertEquals(setOf(existing.id), scheduler.scheduled.keys)
     }
 
     private class FakeScheduler : TimerScheduler {
@@ -161,17 +191,17 @@ class TimerCoordinatorTest {
     private class MemoryStore : TimerStore {
         val rows = mutableMapOf<Long, TimerEntry>()
         var nextId = 0L
-        var volume = 100
+        var settings = TimerDefaults()
         var failRemember = false
-        override fun lastVolumePercent() = volume
-        override fun rememberVolumePercent(volumePercent: Int) {
+        override fun defaults() = settings
+        override fun rememberDefaults(defaults: TimerDefaults) {
             check(!failRemember) { "Simulated settings failure" }
-            volume = volumePercent
+            settings = defaults
         }
         override fun all() = rows.values.toList()
         override fun find(id: Long) = rows[id]
-        override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int): TimerEntry =
-            TimerEntry(++nextId, triggerAt, comment, soundUri, volumePercent = volumePercent).also { rows[it.id] = it }
+        override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean): TimerEntry =
+            TimerEntry(++nextId, triggerAt, comment, soundUri, volumePercent = volumePercent, vibrationEnabled = vibrationEnabled).also { rows[it.id] = it }
 
         override fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean {
             val timer = rows[id] ?: return false

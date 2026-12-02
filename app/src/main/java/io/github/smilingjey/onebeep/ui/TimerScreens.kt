@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -31,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -238,6 +242,22 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
             )
             Text("Относительно громкости будильников", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = state.vibrationEnabled ?: false,
+                enabled = !state.busy && state.vibrationEnabled != null && state.canVibrate,
+                role = Role.Checkbox,
+                onValueChange = model::changeVibration,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Checkbox(checked = state.vibrationEnabled ?: false, onCheckedChange = null, enabled = !state.busy && state.vibrationEnabled != null && state.canVibrate)
+            Text("Вибрация", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (!state.canVibrate) {
+            Text("Вибрация недоступна на этом устройстве", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         OutlinedTextField(
             value = comment,
             onValueChange = { comment = it.replace('\n', ' ').replace('\r', ' '); model.clearError() },
@@ -249,7 +269,7 @@ private fun TimerForm(state: TimerUiState, model: TimerViewModel, chooseSound: (
         )
         Button(
             onClick = { keyboard?.hide(); model.add(hours, minutes, seconds, comment) },
-            enabled = !state.busy && state.volumePercent != null && movingWheels.isEmpty(),
+            enabled = !state.busy && state.volumePercent != null && state.vibrationEnabled != null && movingWheels.isEmpty(),
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) { Text(if (state.busy) "Сохранение…" else "Добавить") }
     }

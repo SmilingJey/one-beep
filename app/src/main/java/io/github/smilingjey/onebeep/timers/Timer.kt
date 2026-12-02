@@ -12,7 +12,10 @@ data class TimerEntry(
     val status: TimerStatus = TimerStatus.PENDING,
     val completedAt: Long? = null,
     val volumePercent: Int = SignalVolume.DEFAULT_PERCENT,
+    val vibrationEnabled: Boolean = false,
 )
+
+data class TimerDefaults(val volumePercent: Int = SignalVolume.DEFAULT_PERCENT, val vibrationEnabled: Boolean = false)
 
 data class SoundChoice(val uri: String, val title: String)
 
@@ -54,9 +57,9 @@ object TimerDuration {
 interface TimerStore {
     fun all(): List<TimerEntry>
     fun find(id: Long): TimerEntry?
-    fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int): TimerEntry
-    fun lastVolumePercent(): Int
-    fun rememberVolumePercent(volumePercent: Int)
+    fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean): TimerEntry
+    fun defaults(): TimerDefaults
+    fun rememberDefaults(defaults: TimerDefaults)
     fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean
     fun delete(id: Long)
 }

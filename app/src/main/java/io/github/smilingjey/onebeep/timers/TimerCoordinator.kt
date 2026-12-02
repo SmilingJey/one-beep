@@ -12,20 +12,20 @@ class TimerCoordinator(
     )
 
     @Synchronized
-    fun defaultVolumePercent(): Int = store.lastVolumePercent()
+    fun defaults(): TimerDefaults = store.defaults()
 
     @Synchronized
-    fun add(durationMs: Long, comment: String, soundUri: String, volumePercent: Int = SignalVolume.DEFAULT_PERCENT): TimerEntry {
+    fun add(durationMs: Long, comment: String, soundUri: String, volumePercent: Int = SignalVolume.DEFAULT_PERCENT, vibrationEnabled: Boolean = false): TimerEntry {
         require(durationMs in TimerDuration.MINIMUM_MILLIS..TimerDuration.MAXIMUM_MILLIS) {
             "Укажите интервал от 000:00:05 до 999:59:59"
         }
         require(soundUri.isNotBlank()) { "Выберите звук" }
         SignalVolume.validate(volumePercent)
         if (!scheduler.canSchedule()) throw ExactAlarmAccessRequired()
-        val timer = store.insert(now() + durationMs, comment.replace('\n', ' ').replace('\r', ' ').trim(), soundUri, volumePercent)
+        val timer = store.insert(now() + durationMs, comment.replace('\n', ' ').replace('\r', ' ').trim(), soundUri, volumePercent, vibrationEnabled)
         try {
             scheduler.schedule(timer)
-            store.rememberVolumePercent(volumePercent)
+            store.rememberDefaults(TimerDefaults(volumePercent, vibrationEnabled))
         } catch (error: Exception) {
             try {
                 scheduler.cancel(timer.id)

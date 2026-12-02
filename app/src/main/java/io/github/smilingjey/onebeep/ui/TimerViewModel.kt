@@ -11,6 +11,7 @@ import io.github.smilingjey.onebeep.AppContainer
 import io.github.smilingjey.onebeep.timers.SoundChoice
 import io.github.smilingjey.onebeep.timers.TimerDuration
 import io.github.smilingjey.onebeep.timers.TimerEntry
+import io.github.smilingjey.onebeep.timers.TimerDefaults
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,8 @@ data class TimerUiState(
     ),
     val canSchedule: Boolean = true,
     val volumePercent: Int? = null,
+    val vibrationEnabled: Boolean? = null,
+    val canVibrate: Boolean = true,
     val busy: Boolean = false,
     val error: String? = null,
 )
@@ -49,7 +52,7 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
 
     fun showForm() {
         stopPreview()
-        mutableState.update { it.copy(showForm = true, formVersion = it.formVersion + 1, volumePercent = null, error = null) }
+        mutableState.update { it.copy(showForm = true, formVersion = it.formVersion + 1, volumePercent = null, vibrationEnabled = null, error = null) }
         viewModelScope.launch { reload() }
     }
 
@@ -82,6 +85,11 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun changeVibration(enabled: Boolean) {
+        if (mutableState.value.busy || !mutableState.value.showForm || !mutableState.value.canVibrate) return
+        mutableState.update { it.copy(vibrationEnabled = enabled, error = null) }
+    }
+
     fun stopPreview() {
         container.soundPreview.stop()
     }
@@ -96,7 +104,8 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
         val duration = TimerDuration.milliseconds(hours, minutes, seconds)
         val snapshot = mutableState.value
         val volume = checkNotNull(snapshot.volumePercent) { "Volume not loaded" }
-        withContext(Dispatchers.IO) { container.coordinator.add(duration, comment, snapshot.sound.uri, volume) }
+        val vibration = checkNotNull(snapshot.vibrationEnabled) { "Vibration setting not loaded" }
+        withContext(Dispatchers.IO) { container.coordinator.add(duration, comment, snapshot.sound.uri, volume, vibration) }
         mutableState.update { it.copy(showForm = false) }
     }
 
@@ -133,12 +142,14 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
             val formVersion = mutableState.value.formVersion
             val snapshot = withContext(Dispatchers.IO) {
                 if (restore) container.coordinator.restore()
-                Snapshot(container.coordinator.list(), container.soundPreferences.get(), container.scheduler.canSchedule(), container.coordinator.defaultVolumePercent())
+                Snapshot(container.coordinator.list(), container.soundPreferences.get(), container.scheduler.canSchedule(), container.coordinator.defaults(), container.vibrator.isAvailable())
             }
             mutableState.update {
                 it.copy(
                     timers = snapshot.timers, sound = snapshot.sound, canSchedule = snapshot.canSchedule,
-                    volumePercent = it.volumePercent ?: snapshot.volumePercent.takeIf { _ -> it.formVersion == formVersion },
+                    volumePercent = it.volumePercent ?: snapshot.defaults.volumePercent.takeIf { _ -> it.formVersion == formVersion },
+                    vibrationEnabled = it.vibrationEnabled ?: snapshot.defaults.vibrationEnabled.takeIf { _ -> it.formVersion == formVersion },
+                    canVibrate = snapshot.canVibrate,
                 )
             }
         } catch (error: Exception) {
@@ -146,7 +157,7 @@ class TimerViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private data class Snapshot(val timers: List<TimerEntry>, val sound: SoundChoice, val canSchedule: Boolean, val volumePercent: Int)
+    private data class Snapshot(val timers: List<TimerEntry>, val sound: SoundChoice, val canSchedule: Boolean, val defaults: TimerDefaults, val canVibrate: Boolean)
 
     private fun handleError(error: Exception) {
         if (error is CancellationException) throw error

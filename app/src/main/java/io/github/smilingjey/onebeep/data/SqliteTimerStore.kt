@@ -9,8 +9,9 @@ import io.github.smilingjey.onebeep.timers.TimerEntry
 import io.github.smilingjey.onebeep.timers.TimerStatus
 import io.github.smilingjey.onebeep.timers.TimerStore
 import io.github.smilingjey.onebeep.timers.SignalVolume
+import io.github.smilingjey.onebeep.timers.TimerDefaults
 
-class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.db", null, 2), TimerStore {
+class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.db", null, 3), TimerStore {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE timers (
@@ -25,12 +26,16 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         )
         db.execSQL("CREATE INDEX timers_trigger ON timers(trigger_at DESC, id DESC)")
         createSettings(db)
+        addVibrationColumns(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion == 1 && newVersion == 2) { "Unsupported database upgrade: $oldVersion to $newVersion" }
-        db.execSQL("ALTER TABLE timers ADD COLUMN volume_percent INTEGER NOT NULL DEFAULT 100 CHECK(volume_percent BETWEEN 0 AND 100)")
-        createSettings(db)
+        check(oldVersion in 1..2 && newVersion == 3) { "Unsupported database upgrade: $oldVersion to $newVersion" }
+        if (oldVersion == 1) {
+            db.execSQL("ALTER TABLE timers ADD COLUMN volume_percent INTEGER NOT NULL DEFAULT 100 CHECK(volume_percent BETWEEN 0 AND 100)")
+            createSettings(db)
+        }
+        addVibrationColumns(db)
     }
 
     private fun createSettings(db: SQLiteDatabase) {
@@ -38,16 +43,24 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         db.execSQL("INSERT INTO timer_settings (id, last_volume_percent) VALUES (1, 100)")
     }
 
-    override fun lastVolumePercent(): Int = readableDatabase.rawQuery(
-        "SELECT last_volume_percent FROM timer_settings WHERE id = 1", null,
-    ).use { cursor ->
-        check(cursor.moveToFirst()) { "Missing timer settings" }
-        cursor.getInt(0).also(SignalVolume::validate)
+    private fun addVibrationColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE timers ADD COLUMN vibration_enabled INTEGER NOT NULL DEFAULT 0 CHECK(vibration_enabled IN (0, 1))")
+        db.execSQL("ALTER TABLE timer_settings ADD COLUMN last_vibration_enabled INTEGER NOT NULL DEFAULT 0 CHECK(last_vibration_enabled IN (0, 1))")
     }
 
-    override fun rememberVolumePercent(volumePercent: Int) {
-        SignalVolume.validate(volumePercent)
-        val values = ContentValues().apply { put("last_volume_percent", volumePercent) }
+    override fun defaults(): TimerDefaults = readableDatabase.rawQuery(
+        "SELECT last_volume_percent, last_vibration_enabled FROM timer_settings WHERE id = 1", null,
+    ).use { cursor ->
+        check(cursor.moveToFirst()) { "Missing timer settings" }
+        TimerDefaults(cursor.getInt(0).also(SignalVolume::validate), cursor.getInt(1) != 0)
+    }
+
+    override fun rememberDefaults(defaults: TimerDefaults) {
+        SignalVolume.validate(defaults.volumePercent)
+        val values = ContentValues().apply {
+            put("last_volume_percent", defaults.volumePercent)
+            put("last_vibration_enabled", defaults.vibrationEnabled)
+        }
         check(writableDatabase.update("timer_settings", values, "id = 1", null) == 1) { "Missing timer settings" }
     }
 
@@ -59,17 +72,18 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         "timers", null, "id = ?", arrayOf(id.toString()), null, null, null,
     ).use { cursor -> if (cursor.moveToFirst()) cursor.toTimer() else null }
 
-    override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int): TimerEntry {
+    override fun insert(triggerAt: Long, comment: String, soundUri: String, volumePercent: Int, vibrationEnabled: Boolean): TimerEntry {
         SignalVolume.validate(volumePercent)
         val values = ContentValues().apply {
             put("trigger_at", triggerAt)
             put("comment", comment)
             put("sound_uri", soundUri)
             put("volume_percent", volumePercent)
+            put("vibration_enabled", vibrationEnabled)
             put("status", TimerStatus.PENDING.name)
         }
         val id = writableDatabase.insertOrThrow("timers", null, values)
-        return TimerEntry(id, triggerAt, comment, soundUri, volumePercent = volumePercent)
+        return TimerEntry(id, triggerAt, comment, soundUri, volumePercent = volumePercent, vibrationEnabled = vibrationEnabled)
     }
 
     override fun complete(id: Long, status: TimerStatus, completedAt: Long): Boolean {
@@ -92,6 +106,7 @@ class SqliteTimerStore(context: Context) : SQLiteOpenHelper(context, "one-beep.d
         comment = getString(getColumnIndexOrThrow("comment")),
         soundUri = getString(getColumnIndexOrThrow("sound_uri")),
         volumePercent = getInt(getColumnIndexOrThrow("volume_percent")),
+        vibrationEnabled = getInt(getColumnIndexOrThrow("vibration_enabled")) != 0,
         status = TimerStatus.valueOf(getString(getColumnIndexOrThrow("status"))),
         completedAt = getColumnIndexOrThrow("completed_at").let { if (isNull(it)) null else getLong(it) },
     )

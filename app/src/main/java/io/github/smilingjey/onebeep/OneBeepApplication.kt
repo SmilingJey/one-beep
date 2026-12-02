@@ -5,8 +5,10 @@ import io.github.smilingjey.onebeep.data.SoundPreferences
 import io.github.smilingjey.onebeep.data.SqliteTimerStore
 import io.github.smilingjey.onebeep.platform.AndroidTimerScheduler
 import io.github.smilingjey.onebeep.platform.TimerSoundPlayer
+import io.github.smilingjey.onebeep.platform.AndroidTimerVibrator
 import io.github.smilingjey.onebeep.timers.TimerCoordinator
 import io.github.smilingjey.onebeep.timers.SoundPreview
+import io.github.smilingjey.onebeep.timers.TimerSignal
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class OneBeepApplication : Application() {
@@ -19,6 +21,8 @@ class AppContainer(application: Application) {
     val soundPreferences = SoundPreferences(application)
     val soundPlayer = TimerSoundPlayer(application)
     val soundPreview = SoundPreview(soundPlayer)
+    val vibrator = AndroidTimerVibrator(application)
+    val signal = TimerSignal(soundPlayer, vibrator)
     val coordinator = TimerCoordinator(SqliteTimerStore(application), scheduler) {
         changes.value += 1
     }
