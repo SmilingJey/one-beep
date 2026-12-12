@@ -2,55 +2,21 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Scale the complete mark around its center to leave more space inside the launcher mask. -->
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.8"
-        android:scaleY="0.8">
+    android:viewportWidth="180"
+    android:viewportHeight="180">
+    <group android:translateX="20" android:translateY="30">
         <path
-            android:fillColor="@android:color/transparent"
-            android:strokeColor="@color/ic_launcher_foreground"
-            android:strokeWidth="3.6"
-            android:pathData="M54,38.25 A15.75,15.75 0,1 1,54 69.75 A15.75,15.75 0,1 1,54 38.25" />
-        <!-- Hour hand: 10:10 (305 degrees); minute hand: 10 minutes (60 degrees). -->
+            android:fillType="evenOdd"
+            android:fillColor="@color/ic_launcher_bird"
+            android:pathData="M29 56l26 7c1-13 9-22 20-21 11 1 17 10 15 21-4 17-17 26-31 23-14-2-24-15-30-30z M75 53a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z" />
         <path
-            android:fillColor="@android:color/transparent"
-            android:strokeColor="@color/ic_launcher_foreground"
-            android:strokeWidth="3.6"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M48.360375,50.05125 L54,54 L61.13205,49.8825" />
+            android:fillColor="@color/ic_launcher_beak"
+            android:pathData="M89 53l12 6-12 5z" />
         <path
-            android:fillColor="@android:color/transparent"
-            android:strokeColor="@color/ic_launcher_foreground"
-            android:strokeWidth="3.6"
-            android:strokeLineCap="round"
-            android:pathData="M32.249,43.857 A24,24 0,0 0,32.249 64.143 M75.751,43.857 A24,24 0,0 1,75.751 64.143" />
+            android:fillColor="@color/ic_launcher_wing"
+            android:pathData="M44 62l23 5q-5 10-13 5z" />
         <path
-            android:fillColor="@android:color/transparent"
-            android:strokeColor="@color/ic_launcher_foreground"
-            android:strokeWidth="3.6"
-            android:strokeLineCap="round"
-            android:pathData="M26.358,41.11 A30.5,30.5 0,0 0,26.358 66.89 M81.642,41.11 A30.5,30.5 0,0 1,81.642 66.89" />
-        <group
-            android:pivotX="54"
-            android:pivotY="54"
-            android:rotation="90">
-            <path
-                android:fillColor="@android:color/transparent"
-                android:strokeColor="@color/ic_launcher_foreground"
-                android:strokeWidth="3.6"
-                android:strokeLineCap="round"
-                android:pathData="M32.249,43.857 A24,24 0,0 0,32.249 64.143 M75.751,43.857 A24,24 0,0 1,75.751 64.143" />
-            <path
-                android:fillColor="@android:color/transparent"
-                android:strokeColor="@color/ic_launcher_foreground"
-                android:strokeWidth="3.6"
-                android:strokeLineCap="round"
-                android:pathData="M26.358,41.11 A30.5,30.5 0,0 0,26.358 66.89 M81.642,41.11 A30.5,30.5 0,0 1,81.642 66.89" />
-        </group>
+            android:fillColor="@color/ic_launcher_beak"
+            android:pathData="M100 45V31l10 4v5l-6-2v11c0 3-3 5-6 5s-5-2-5-4c0-3 3-5 7-5z" />
     </group>
 </vector>
